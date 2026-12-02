@@ -113,6 +113,23 @@ subtest 'No middleware and arguments' => sub {
   is $minion->job($id)->info->{state}, 'finished', 'finished';
 };
 
+subtest 'Finish event after release' => sub {
+  my $finish = 0;
+  my $cb = $minion->on(
+    worker => sub ($minion, $worker) {
+      $worker->on(dequeue => sub ($worker, $job) { $job->on(finish => sub { $finish++ }) });
+    }
+  );
+  my $guard = $minion->guard('overlap:x', 60);
+  my $id    = $minion->enqueue('overlap');
+  $minion->perform_jobs_in_foreground;
+  is $minion->job($id)->info->{state}, 'inactive', 'job was released';
+  is $finish, 1, 'finish event is still emitted';
+  undef $guard;
+  $minion->unsubscribe(worker => $cb);
+  ok $minion->job($id)->remove, 'job removed';
+};
+
 subtest 'Rate limit' => sub {
   @log = ();
   $minion->enqueue('rate') for 1 .. 3;
