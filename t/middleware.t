@@ -36,6 +36,17 @@ package T::Rate {
   sub handle ($self, @args) { push @log, 'rate-ran' }
 }
 
+package T::Boom {
+  use Mojo::Base 'Minion::Job::WithMiddleware', -signatures;
+  sub middleware ($self) { [Minion::Job::WithMiddleware::without_overlapping(key => 'boom')] }
+  sub handle ($self, @args) { die "boom!\n" }
+}
+
+package T::Plain {
+  use Mojo::Base 'Minion::Job::WithMiddleware', -signatures;
+  sub handle ($self, @args) { push @log, \@args }
+}
+
 package main;
 
 my $pg = Mojo::Pg->new($ENV{TEST_ONLINE});
@@ -49,6 +60,8 @@ $minion->add_task(order   => 'T::Order');
 $minion->add_task(skip    => 'T::Skip');
 $minion->add_task(overlap => 'T::Overlap');
 $minion->add_task(rate    => 'T::Rate');
+$minion->add_task(boom    => 'T::Boom');
+$minion->add_task(plain   => 'T::Plain');
 
 subtest 'Order' => sub {
   @log = ();
@@ -78,6 +91,25 @@ subtest 'Overlap' => sub {
   $minion->job($id)->retry({delay => 0});
   $minion->perform_jobs_in_foreground;
   is_deeply \@log, ['overlap-ran'], 'runs once lock is free';
+  is $minion->job($id)->info->{state}, 'finished', 'finished';
+};
+
+subtest 'Exception in handle' => sub {
+  my $id = $minion->enqueue('boom');
+  $minion->perform_jobs_in_foreground;
+  my $info = $minion->job($id)->info;
+  is $info->{state}, 'failed', 'job failed';
+  like $info->{result}, qr/boom!/, 'right error';
+  ok my $guard = $minion->guard('overlap:boom', 60), 'lock was released';
+  undef $guard;
+  ok $minion->job($id)->remove, 'job removed';
+};
+
+subtest 'No middleware and arguments' => sub {
+  @log = ();
+  my $id = $minion->enqueue('plain', [1, 'two', {three => 3}]);
+  $minion->perform_jobs_in_foreground;
+  is_deeply \@log, [[1, 'two', {three => 3}]], 'arguments reach handle unchanged';
   is $minion->job($id)->info->{state}, 'finished', 'finished';
 };
 
