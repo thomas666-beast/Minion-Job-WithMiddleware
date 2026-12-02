@@ -1,0 +1,6 @@
+Revision history for Minion-Job-WithMiddleware
+
+0.01 2026-12-02
+  - Initial release.
+  - Middleware chain around task handle methods.
+  - without_overlapping and rate_limit middleware.

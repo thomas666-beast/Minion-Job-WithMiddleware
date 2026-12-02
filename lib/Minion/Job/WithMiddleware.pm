@@ -1,5 +1,6 @@
 package Minion::Job::WithMiddleware;
 use Mojo::Base 'Minion::Job', -signatures;
+our $VERSION = '0.01';
 
 use Exporter 'import';
 our @EXPORT_OK = qw(without_overlapping rate_limit);
